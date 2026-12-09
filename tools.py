@@ -12,16 +12,32 @@ client = Client()  # tests replace this with a fake Client
 
 
 def _limit(data, limit: int):
-    return data[:limit] if isinstance(data, list) else data
+    """Trim a list, or the list fields of a response object, to `limit` items."""
+    if isinstance(data, list):
+        return data[:limit]
+    if isinstance(data, dict):
+        return {k: v[:limit] if isinstance(v, list) else v for k, v in data.items()}
+    return data
 
 
 def _clamp(limit: int, maximum: int = 100) -> int:
     return max(1, min(int(limit), maximum))
 
 
+# Response fields that describe the caller rather than the data. "client" holds the API
+# account's email address, which shouldn't flow into AI conversations or logs.
+PRIVATE_FIELDS = {"client"}
+
+
+def _strip_private(data):
+    if isinstance(data, dict):
+        return {k: v for k, v in data.items() if k not in PRIVATE_FIELDS}
+    return data
+
+
 def _call(fn, *args) -> dict:
     try:
-        return {"attribution": ATTRIBUTION, "data": fn(*args)}
+        return {"attribution": ATTRIBUTION, "data": _strip_private(fn(*args))}
     except RansomwareLiveError as e:
         return {"attribution": ATTRIBUTION, "error": str(e)}
 
@@ -36,17 +52,27 @@ def recent_ransomware_victims(limit: int = 20) -> dict:
     return result
 
 
-def search_ransomware_victims(keyword: str) -> dict:
-    """Search disclosed ransomware victims by name or other keyword.
+def search_ransomware_victims(keyword: str, limit: int = 20) -> dict:
+    """Search disclosed ransomware victims by name or website domain.
 
     keyword: text to search for, e.g. a company or domain name.
+    limit: how many to return (1-100, default 20). "count" in the result is the total found.
     """
-    return _call(client.search_victims, keyword)
+    limit = _clamp(limit)
+    return _call(lambda: _limit(client.search_victims(keyword), limit))
 
 
 def list_ransomware_groups() -> dict:
     """List all ransomware groups Ransomware.live tracks."""
     return _call(client.list_groups)
+
+
+def list_ransomware_sectors() -> dict:
+    """List the industry sector names Ransomware.live uses, with victim counts.
+
+    Use these exact names with ransomware_victims_by_sector.
+    """
+    return _call(client.list_sectors)
 
 
 def ransomware_group_info(group: str) -> dict:
@@ -81,7 +107,7 @@ def ransomware_victims_by_country(country_code: str, limit: int = 20) -> dict:
 def ransomware_victims_by_sector(sector: str, country_code: str | None = None, limit: int = 20) -> dict:
     """List ransomware victims in one industry sector, optionally narrowed to a country.
 
-    sector: an industry sector as used on ransomware.live, e.g. "healthcare".
+    sector: a sector name exactly as listed by list_ransomware_sectors, e.g. "Healthcare".
     country_code: optional ISO-2 country code to narrow the results.
     limit: how many to return (1-100, default 20).
     """
@@ -101,7 +127,7 @@ def ransomware_victims_by_month(year: int, month: int, limit: int = 50) -> dict:
 
 
 def recent_cyberattacks(limit: int = 20) -> dict:
-    """List recently disclosed cyberattacks (broader than just ransomware).
+    """List recent press reports of cyberattacks (broader than just ransomware).
 
     limit: how many to return (1-100, default 20).
     """
@@ -110,7 +136,7 @@ def recent_cyberattacks(limit: int = 20) -> dict:
 
 
 def cyberattacks_by_country(country_code: str, limit: int = 20) -> dict:
-    """List disclosed cyberattacks affecting organizations in one country.
+    """List recent press reports of cyberattacks on organizations in one country.
 
     country_code: ISO-2 country code, e.g. "US", "FR".
     limit: how many to return (1-100, default 20).
@@ -119,12 +145,14 @@ def cyberattacks_by_country(country_code: str, limit: int = 20) -> dict:
     return _call(lambda: _limit(client.country_cyberattacks(country_code), limit))
 
 
-def national_cert_contact(country_code: str) -> dict:
-    """Get the national CERT (Computer Emergency Response Team) contact for a country.
+def national_cert_contact(country_code: str, limit: int = 20) -> dict:
+    """Get the national CERT/CSIRT (incident response team) contacts for a country.
 
-    country_code: ISO-2 country code, e.g. "US", "FR".
+    country_code: ISO-2 or ISO-3 country code, e.g. "US", "FR", "FRA".
+    limit: how many teams to return (1-200, default 20).
     """
-    return _call(client.national_cert, country_code)
+    limit = _clamp(limit, maximum=200)
+    return _call(lambda: _limit(client.national_cert(country_code), limit))
 
 
 def ransomware_group_yara_rules(group: str) -> dict:

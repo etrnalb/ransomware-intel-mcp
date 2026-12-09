@@ -24,6 +24,7 @@ for fn in (
     tools.recent_ransomware_victims,
     tools.search_ransomware_victims,
     tools.list_ransomware_groups,
+    tools.list_ransomware_sectors,
     tools.ransomware_group_info,
     tools.ransomware_group_victims,
     tools.ransomware_victims_by_country,

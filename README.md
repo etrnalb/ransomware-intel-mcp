@@ -1,57 +1,55 @@
 # Ransomware Intel MCP Server
 
-An MCP server exposing [Ransomware.live](https://www.ransomware.live)'s public threat-intel
-API as 12 tools: recent ransomware victims, a specific group, victims by country, sector or
-month, broader cyberattack disclosures, national CERT contacts, and a group's YARA rules.
+An MCP server exposing [Ransomware.live](https://www.ransomware.live)'s threat-intel API as
+13 tools: recent ransomware victims, search, groups and their TTPs, victims by group, country,
+sector or month, press reports of cyberattacks, national CERT contacts, and a group's YARA rules.
 
 ## Status
 
-Built against the [published API contract](https://www.ransomware.live/apidocs)
-(`https://api.ransomware.live/v2`). **At the time of writing, every endpoint I tried
-returned HTTP 404**, from two separate networks, for paths taken directly from that page
-(for example `GET /v2/recentvictims`, `GET /v2/groups`, `GET /v2/info`):
+Working, and tested against the live API in December 2026: every tool returns real data,
+and the group, country, sector and month filters each return only matching records.
 
-```
-$ curl -i https://api.ransomware.live/v2/recentvictims
-HTTP/2 404
-server: nginx
-content-type: text/html; charset=utf-8
-```
-
-This may be a temporary outage, or the docs may be ahead of or behind what's deployed. The
-code here follows the documented contract and is tested against mocked responses, so it
-isn't blocked on that. Check it against the live API yourself before relying on it, and
-open an issue (or just fix it) if the real paths have changed.
+It uses the **PRO API** (`https://api-pro.ransomware.live`, spec at
+[/docs](https://api-pro.ransomware.live/docs)). The free v2 API that Ransomware.live's
+[docs page](https://www.ransomware.live/apidocs) still describes (`api.ransomware.live/v2`)
+returns HTTP 404 for every path, so the first version of this server, built on it, stopped
+working. The PRO key is free; you only need to sign up for one.
 
 ## Data usage terms
 
 This is personal data from a third party, not mine, so before you use it, read
 [ransomware.live's terms](https://www.ransomware.live/t&c). In short:
 
-* **Non-commercial, personal use only.** The v2 tier is explicitly "not intended for
-  corporate or business use."
+* **Non-commercial use only.** The data is free for non-commercial use; using it in a
+  commercial product or service needs explicit permission from Ransomware.live.
 * **Attribution is required.** Every tool result includes an `attribution` field; keep it
   when you quote the data.
 * **Don't redistribute it as an API.** This server is for your own direct use (e.g. from
   Claude Desktop or Claude Code on your own machine). Don't stand it up as a public,
   multi-user service.
-* **Data refreshes about every 30 minutes**, and the v2 tier allows roughly one request per
-  minute per endpoint. This client caches each call for 30 minutes and will refuse to repeat
-  a call to the same endpoint sooner than 61 seconds later, win or lose, to stay comfortably
-  inside both limits without you having to think about it.
+* **Data refreshes about every 30 minutes**, and a key allows 60 requests a minute. This
+  client caches each call for 30 minutes and spaces calls at least a second apart.
+* **One key per person.** The terms forbid using several keys to get around the limits.
 
 None of this applies to the code itself, which is MIT-licensed; it applies to the data you
 get back from Ransomware.live.
 
 ## Setup
 
-Needs Python 3.10+.
+Needs Python 3.10+ and a free PRO API key from [my.ransomware.live](https://my.ransomware.live)
+(sign in with your email; a new key can take a few minutes to start working).
 
 ```bash
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
+echo 'RANSOMWARE_LIVE_API_KEY=your-key-here' > .env && chmod 600 .env   # .env is gitignored
 python3 server.py   # runs over stdio; Ctrl+C to stop
 ```
+
+The key can also come from the `RANSOMWARE_LIVE_API_KEY` environment variable. It is only
+ever sent to Ransomware.live, and error messages never include it. API responses carry your
+account's email in a `client` field; the tools remove it so it doesn't end up in your AI
+conversations.
 
 To use it from Claude Desktop or Claude Code, add it to your MCP config:
 
@@ -68,9 +66,9 @@ To use it from Claude Desktop or Claude Code, add it to your MCP config:
 
 ## Design
 
-* `ransomware_live.py` - the HTTP client: one method per documented endpoint, with caching
-  and pacing. No MCP dependency, so it's plain, fast unit tests.
-* `tools.py` - the 12 tool functions. Also no MCP dependency; each one calls the client and
+* `ransomware_live.py` - the HTTP client: one method per endpoint, with the API key,
+  caching and pacing. No MCP dependency, so it's plain, fast unit tests.
+* `tools.py` - the 13 tool functions. Also no MCP dependency; each one calls the client and
   returns `{"attribution": ..., "data": ...}` or `{"attribution": ..., "error": ...}`, so a
   failed call is a normal result, not a crash.
 * `server.py` - a thin layer registering `tools.py`'s functions with an MCP server.

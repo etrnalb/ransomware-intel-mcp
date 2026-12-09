@@ -30,6 +30,9 @@ class FakeClient:
     def list_groups(self):
         return self._handle("list_groups")
 
+    def list_sectors(self):
+        return self._handle("list_sectors")
+
     def group_info(self, group):
         return self._handle("group_info", group)
 
@@ -97,6 +100,29 @@ class ToolTests(unittest.TestCase):
     def test_search_passes_keyword_through(self):
         tools.search_ransomware_victims("Acme Corp")
         self.assertEqual(self.fake.calls[-1], ("search_victims", ("Acme Corp",)))
+
+
+    def test_limit_applies_inside_wrapped_responses(self):
+        self.fake.returns["recent_victims"] = {"count": 10, "victims": list(range(10))}
+        result = tools.recent_ransomware_victims(limit=4)
+        self.assertEqual(result["data"], {"count": 10, "victims": [0, 1, 2, 3]})
+
+    def test_sector_list_tool(self):
+        self.fake.returns["list_sectors"] = [{"sector": "Healthcare", "count": 5}]
+        self.assertEqual(tools.list_ransomware_sectors()["data"][0]["sector"], "Healthcare")
+
+
+    def test_account_email_is_removed_from_results(self):
+        self.fake.returns["list_groups"] = {"client": "someone@example.com", "count": 1, "groups": [{"group": "akira"}]}
+        result = tools.list_ransomware_groups()
+        self.assertNotIn("client", result["data"])
+        self.assertNotIn("someone@example.com", str(result))
+
+    def test_search_and_cert_results_are_limited(self):
+        self.fake.returns["search_victims"] = {"count": 182, "victims": list(range(182))}
+        self.assertEqual(len(tools.search_ransomware_victims("hospital", limit=5)["data"]["victims"]), 5)
+        self.fake.returns["national_cert"] = {"count": 101, "results": list(range(101))}
+        self.assertEqual(len(tools.national_cert_contact("US")["data"]["results"]), 20)
 
 
 if __name__ == "__main__":
